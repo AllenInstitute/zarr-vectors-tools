@@ -748,8 +748,12 @@ def _preload_attributes(
     and the next read pairs each attribute fragment with the wrong
     vertices.  Touching the attributes first is what makes the append
     extend them.
+
+    Core 0.11 loads every attribute with its chunk and has no such call, so
+    there is nothing to do.
     """
-    if not names or not parts:
+    load = getattr(session, "_ensure_attrs_loaded", None)
+    if load is None or not names or not parts:
         return
     from zarr_vectors.building import assign_chunks
 
@@ -761,7 +765,7 @@ def _preload_attributes(
         for cc in assign_chunks(arr, tuple(cell_shape)):
             touched.add(tuple(int(c) for c in cc))
     for cc in touched:
-        session._ensure_attrs_loaded(session._builder(0, cc), names)
+        load(session._builder(0, cc), names)
 
 
 def _vertex_attribute_spec(level: Any, name: str) -> tuple[np.dtype, tuple[int, ...]]:
