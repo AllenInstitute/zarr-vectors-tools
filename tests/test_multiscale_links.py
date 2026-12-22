@@ -4,8 +4,8 @@ Connectivity is ONE family under ``links/<delta>/<offsets>/``: an
 intra-chunk link is just one whose offsets are all zero.  Covers:
 
 - ``links/<delta>/<offsets>`` round-trips, intra and chunk-spanning.
-- ``links/<delta>`` being a GROUP, not an array — the distinction several
-  readers fail *silently* on.
+- What ``links/<delta>`` is: a group of arrays in format 0.10, one array
+  holding every offsets segment since 0.11.
 - The whole-family / cross-only split, which is where a port from the
   pre-merge two-family API double-counts.
 - ``link_attributes`` writer/reader, and the enumeration order that is the
@@ -111,21 +111,21 @@ class TestDeltaZero:
         # order, which is what perm_idx exists to restore.
         assert set(read_links(lg)) == set(links)
 
-    def test_links_delta_is_a_group_not_an_array(self, tmp_path: Path) -> None:
-        """``links/<delta>`` holds one array per offsets segment.
-
-        Naming the group where an array is expected fails silently —
-        ``list_chunks`` returns [] and the batch reader skips it — so pin
-        the distinction explicitly.
+    def test_what_links_delta_is(self, tmp_path: Path) -> None:
+        """Format 0.10: a group with one array per offsets segment.  Naming
+        it where an array is expected fails silently (``list_chunks`` returns
+        []), so pin the distinction.  Since 0.11: one array, its segments
+        inside the cells.
         """
         lg = _make_level_group(tmp_path)
         create_links_array(lg, link_width=2, delta=0, sid_ndim=3)
         family = links_group_path(0)
 
         assert lg.array_exists(family)
-        assert not lg.standalone_array_exists(family)
         assert lg.list_chunks(family) == []
-        # The array is one level deeper, under its offsets segment.
+        one_array = not FORMAT_VERSION.startswith("0.10")
+        assert lg.standalone_array_exists(family) is one_array
+        # Either way the segment answers by its own path.
         assert lg.standalone_array_exists(links_path(0, INTRA_3D))
 
 
@@ -379,7 +379,7 @@ def test_default_zv_version_is_current():
     md = _minimal_root_md()
     md.validate()
     assert md.zv_version == FORMAT_VERSION
-    assert FORMAT_VERSION.startswith("0.10")
+    assert FORMAT_VERSION.startswith(("0.10", "0.11"))
 
 
 def test_pre_05_zv_version_rejected():
@@ -468,11 +468,12 @@ def _seed_simple_graph(tmp_path: Path) -> Path:
     return store_path
 
 
-def _delta_dirs(root, level: int, prefix: str = LINKS) -> set[str]:
+def _delta_dirs(root, level: int) -> set[str]:
+    """The names under ``links/``, groups in format 0.10 and arrays since."""
     lg = get_resolution_level(root, level)
-    if not lg.array_exists(prefix):
+    if not lg.array_exists(LINKS):
         return set()
-    return {name for name in lg[prefix]}
+    return set(lg[LINKS].children())
 
 
 def test_build_pyramid_depth_zero_emits_no_cross_level(tmp_path: Path) -> None:

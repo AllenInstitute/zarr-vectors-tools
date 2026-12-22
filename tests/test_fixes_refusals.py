@@ -108,9 +108,14 @@ def test_r1_refuse_additive_checks_required_capabilities(tmp_path):
     (store / "zarr.json").write_text(json.dumps(meta))
     with pytest.raises(Exception, match="additive"):
         refuse_additive(str(store), "rebuilding")
-    with pytest.raises(SystemExit):
-        main(["pyramid", str(store), "--sparsity", "2", "--replace"])
-    assert _levels(store) == [0, 1]
+    # Core 0.11 does not open such a store at all, which ``main`` reports and
+    # returns as an exit code; with 0.10 the command itself refuses.
+    try:
+        code = main(["pyramid", str(store), "--sparsity", "2", "--replace"])
+    except SystemExit as exc:
+        code = exc.code
+    assert code not in (None, 0)
+    assert sorted(p.name for p in store.iterdir() if p.is_dir()) == ["0", "1"]
 
 
 @pytest.mark.skipif(HAS_FRAGMENT_LINK_GROUPS, reason="core has fragment_link_groups")
